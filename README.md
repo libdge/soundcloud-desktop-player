@@ -29,7 +29,6 @@ soundcloud_player/
 ├── run.bat                # Windows 相對路徑靜默啟動腳本
 ├── sample_playlist.csv    # 範例測試播放清單
 ├── requirements.txt       # Python 依賴套件清單
-├── sc_icon.ico            # SoundCloud 圖示
 └── README.md              # 專案說明文件
 ```
 
