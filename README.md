@@ -1,6 +1,6 @@
 # SoundCloud CSV 播放佇列 (Desktop Player)
 
-一款基於 Python (`pywebview`) 與 Edge WebView2 打造的輕量級 Windows 桌面端 SoundCloud 播放器。專為管理大型本地 CSV 播放清單設計，提供穩定的本地佇列持久化、免受演算法自動插隊的循序播放體驗，以及與 Windows 11 融合的暗黑半透明桌面介面。
+一款基於 Python (`pywebview`) 與 Edge WebView2 打造的輕量級 Windows 桌面端 SoundCloud 播放器。專為管理大量歌曲的本地 CSV 播放清單設計，提供穩定的本地佇列持久化、免受 SoundCloud 官方佇列限制的播放體驗，以及與 Windows 11 融合的暗黑半透明桌面介面。
 
 ---
 
@@ -17,6 +17,7 @@
   * **跑馬燈點擊複製**：頂部曲名過長時自動平滑捲動，點擊跑馬燈區域即可一鍵複製純曲名至剪貼簿。
   * **不可播曲目自動跳過**：遇到創作者禁止外部嵌入或地區受限的音軌時，自動標記並於逾時後跳至下一首，避免自動續播中斷。
   * **外部瀏覽器備用開啟**：在佇列清單中的任一曲目上點擊滑鼠右鍵，可直接以系統預設瀏覽器開啟該首歌曲的 SoundCloud 原生頁面。
+  * **視窗位置與尺寸自動記憶**：首次啟動會依據主螢幕解析度自動置中並調整合適高度；拖曳移動或縮放視窗後，會自動將座標與大小儲存於本地 `window_config.json`，下次開啟無縫恢復原位（支援多螢幕配置）。
 
 ---
 
@@ -28,7 +29,7 @@ soundcloud_player/
 ├── sc_player.html         # 前端介面：SoundCloud Widget SDK 整合、CSV 解析與播放佇列邏輯
 ├── run.bat                # Windows 相對路徑靜默啟動腳本
 ├── sample_playlist.csv    # 範例測試播放清單
-├── requirements.txt       # Python 依賴套件清單
+├── window_config.json     # 本地儲存視窗狀態
 └── README.md              # 專案說明文件
 ```
 
@@ -57,7 +58,7 @@ pip install pywebview pystray Pillow
 
 ### 啟動播放器
 
-* **方式一（推薦）**：雙擊專案目錄內的 **`run.bat`**，將透過 `pythonw.exe` 在背景靜默啟動，不會殘留命令提示字元黑視窗。
+* **方式一（推薦）**：雙擊專案目錄內的 **`run.bat`**，將透過 `pythonw.exe` 啟動。
   * *若需建立桌面捷徑，可對 `run.bat` 按右鍵 $\rightarrow$「傳送到」$\rightarrow$「桌面快捷方式」。*
 * **方式二**：在終端機直接執行：
 
@@ -65,9 +66,10 @@ pip install pywebview pystray Pillow
   python player_app.py
   ```
 
-### 多螢幕視窗座標調整
-
-`player_app.py` 預設的視窗開啟座標為多螢幕配置（`"x": 3230, "y": 220`）。若在單螢幕環境下啟動時視窗超出可視範圍，請開啟 `player_app.py` 找到 `window_kwargs`，移除 `"x"` 與 `"y"` 兩行（或改為適合你螢幕的座標）即可讓視窗自動置中顯示。
+### 視窗位置與大小記憶（支援多螢幕）
+* **開箱即用**：首次啟動時，程式會自動偵測主螢幕解析度並將視窗置中顯示，避免視窗超出不同螢幕的可視範圍。
+* **自動記憶狀態**：當你拖曳視窗（包含移至副螢幕）或調整視窗大小後，程式會自動將目前的座標與尺寸寫入本地 `window_config.json`，下次啟動時自動恢復上次的位置與大小。
+* **重置視窗位置**：若更換螢幕導致視窗超出畫面，只需刪除專案目錄下的 `window_config.json` 並重新啟動程式，即可恢復主螢幕預設置中狀態。
 
 ---
 

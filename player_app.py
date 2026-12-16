@@ -249,7 +249,7 @@ def get_tray_image():
     return img
 
 def toggle_window(icon=None, item=None):
-    """點擊系統匣圖示：已顯示則隱藏，已隱藏則開啟並喚醒置頂"""
+    """點擊系統匣圖示：已顯示則先存位置再隱藏，已隱藏則喚醒"""
     if not window:
         return
     try:
@@ -260,22 +260,18 @@ def toggle_window(icon=None, item=None):
             hwnd = window.hwnd
 
         user32 = ctypes.windll.user32
-
-        # 透過 Windows 原生 IsWindowVisible 檢查目前是否正顯示在螢幕上
         is_visible = user32.IsWindowVisible(hwnd) if hwnd else False
         is_iconic = user32.IsIconic(hwnd) if hwnd else False
 
         if is_visible and not is_iconic:
-            # 已經在螢幕上顯示 -> 直接隱藏進系統匣
+            save_window_geometry()  # 隱藏進托盤前先存檔
             window.hide()
         else:
-            # 在背景隱藏中或最小化中 -> 喚醒、還原並推至前景
             window.show()
             window.restore()
             if hwnd:
                 user32.SetForegroundWindow(hwnd)
-    except Exception as e:
-        # 容錯備用
+    except Exception:
         window.show()
         window.restore()
 
@@ -283,6 +279,7 @@ def quit_app(icon=None, item=None):
     global is_exiting
     if is_exiting:
         return
+    save_window_geometry()  # 結束程式前先存檔
     is_exiting = True
 
     if tray_icon:
@@ -294,8 +291,9 @@ def quit_app(icon=None, item=None):
     os._exit(0)
 
 def on_system_minimized():
-    """縮小時直接收合進系統匣"""
+    """縮小時先存位置，再收合進系統匣"""
     if window and not is_exiting:
+        save_window_geometry()
         window.restore()
         window.hide()
 
@@ -310,25 +308,109 @@ def setup_tray():
     tray_icon = pystray.Icon("SC_Player", get_tray_image(), "CSV 播放佇列", menu)
     tray_icon.run()
 
+# 6. 視窗座標與大小
+window_config_file = os.path.join(current_dir, "window_config.json")
+geom_save_timer = None
+
+def get_initial_window_geometry():
+    """讀取本地記憶的視窗座標與大小；若無紀錄則依據主螢幕自動置中"""
+    default_width = 520
+    default_height = 820
+
+    if os.path.exists(window_config_file):
+        try:
+            with open(window_config_file, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+                w = cfg.get("width", default_width)
+                h = cfg.get("height", default_height)
+                x = cfg.get("x")
+                y = cfg.get("y")
+                if w >= 280 and h >= 170:
+                    return {"width": w, "height": h, "x": x, "y": y}
+        except Exception:
+            pass
+
+    # 首次啟動：偵測 Windows 主螢幕解析度並置中
+    try:
+        user32 = ctypes.windll.user32
+        screen_w = user32.GetSystemMetrics(0)
+        screen_h = user32.GetSystemMetrics(1)
+        width = min(default_width, screen_w - 80)
+        height = min(default_height, screen_h - 100)
+        x = max(0, (screen_w - width) // 2)
+        y = max(0, (screen_h - height) // 2)
+        return {"width": width, "height": height, "x": x, "y": y}
+    except Exception:
+        return {"width": default_width, "height": default_height, "x": None, "y": None}
+
+def save_window_geometry():
+    """透過 Win32 GetWindowRect 精準讀取並寫入視窗位置與尺寸"""
+    if not window:
+        return
+    try:
+        hwnd = None
+        if hasattr(window, 'native') and hasattr(window.native, 'Handle'):
+            hwnd = window.native.Handle.ToInt32()
+        elif hasattr(window, 'hwnd'):
+            hwnd = window.hwnd
+
+        if not hwnd:
+            return
+
+        user32 = ctypes.windll.user32
+        # 僅在視窗可見且非最小化狀態下才紀錄（避免寫入系統匣隱藏時的無效座標）
+        if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+            return
+
+        rect = wintypes.RECT()
+        if user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+            width = rect.right - rect.left
+            height = rect.bottom - rect.top
+            x = rect.left
+            y = rect.top
+
+            if width >= 280 and height >= 170 and x > -10000 and y > -10000:
+                cfg = {
+                    "width": width,
+                    "height": height,
+                    "x": x,
+                    "y": y
+                }
+                with open(window_config_file, "w", encoding="utf-8") as f:
+                    json.dump(cfg, f, indent=2)
+    except Exception as e:
+        print(f"儲存視窗位置失敗: {e}")
+
+def schedule_save_geometry(*args):
+    """拖曳或縮放視窗後延遲 0.5 秒自動存檔（防抖動）"""
+    global geom_save_timer
+    if geom_save_timer:
+        geom_save_timer.cancel()
+    geom_save_timer = threading.Timer(0.5, save_window_geometry)
+    geom_save_timer.daemon = True
+    geom_save_timer.start()
+
 if __name__ == "__main__":
-    
-    # 若已有實例在執行則直接退出並喚醒舊視窗
+
     instance_mutex = enforce_single_instance()
-    
-    # 固定使用預設視窗尺寸與固定開啟座標
+    geom = get_initial_window_geometry()
+
     window_kwargs = {
         "title": "SoundCloud CSV 播放佇列",
         "url": f"http://127.0.0.1:{PORT}/sc_player.html",
-        "width": 580,
-        "height": 980,
-        "x": 3230,
-        "y": 220,
+        "width": geom["width"],
+        "height": geom["height"],
         "resizable": True,
         "min_size": (280, 170),
         "frameless": False,
         "background_color": "#121212",
         "js_api": storage_api
     }
+
+    # 僅在有有效座標時傳入 x, y
+    if geom["x"] is not None and geom["y"] is not None:
+        window_kwargs["x"] = geom["x"]
+        window_kwargs["y"] = geom["y"]
 
     window = webview.create_window(**window_kwargs)
 
