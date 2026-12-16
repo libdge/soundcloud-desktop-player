@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="color-scheme" content="dark">
+    <title>CSV 播放佇列</title>
+    <!-- 引入 SoundCloud 官方公開 Widget SDK -->
+    <script src="https://w.soundcloud.com/player/api.js"></script>
+    <link rel="icon" type="image/x-icon" href="https://a-v2.sndcdn.com/assets/images/sc-icons/favicon-2cadd14bdb.ico">
+    <style>
+        :root {
+            color-scheme: dark;
+            --ui-font-base: 15px;
+        }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        /* 根節點與 body 完全透明，打通透光通道 */
+        html, body {
+            background: transparent !important;
+            color: #eee;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+            height: 100vh;
+            width: 100vw;
+            overflow: hidden;
+            user-select: none;
+            padding: 0;
+        }
+
+        /* 主容器：使用 82% 深黑底色，透出桌布但文字保持 100% 清晰 */
+        #sc-player-container {
+            width: 100%;
+            height: 100%;
+            background: rgba(18, 18, 18, 0.82);
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+            padding: 18px 20px;
+            overflow: hidden;
+        }
+
+        /* 頂部輔助控制列 */
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-shrink: 0;
+            height: 30px;
+            border-bottom: 1px solid #2A2A2A;
+            padding-bottom: 4px;
+        }
+        .header-status {
+            font-size: 12.5px;
+            color: #888;
+            font-family: monospace;
+            font-weight: 500;
+        }
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+        .header-controls label {
+            font-size: 12px;
+            color: #aaa;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .header-controls input[type="checkbox"] {
+            accent-color: #ff5500;
+            width: 14px;
+            height: 14px;
+            cursor: pointer;
+        }
+
+        /* 跑馬燈曲名容器 */
+        #sc-current-wrapper {
+            position: relative;
+            overflow: hidden;
+            width: 100%;
+            background: rgba(34, 34, 34, 0.75);
+            padding: 8px 12px;
+            border-radius: 6px;
+            border: 1px solid #2A2A2A;
+            flex-shrink: 0;
+            cursor: pointer;
+            transition: background 0.2s ease, border-color 0.2s ease;
+        }
+
+        #sc-current-wrapper:hover {
+            background: rgba(45, 45, 45, 0.85);
+            border-color: #444;
+        }
+
+        #sc-current-title {
+            display: inline-block;
+            white-space: nowrap;
+            color: #ddd;
+            font-size: 12.5px;
+        }
+
+        /* 複製成功浮動提示層（不改動原本跑馬燈捲動結構） */
+        #sc-copy-toast {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(20, 20, 20, 0.92);
+            color: #00ff88;
+            font-size: 13px;
+            font-weight: 400;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.2s ease;
+            z-index: 10;
+        }
+        #sc-copy-toast.show {
+            opacity: 1;
+        }
+
+        @keyframes scMarqueeScroll {
+            0%, 15% { transform: translateX(0); }
+            85%, 100% { transform: translateX(var(--sc-scroll-dist, -50%)); }
+        }
+        .sc-marquee-running {
+            animation: scMarqueeScroll var(--sc-scroll-duration, 8s) ease-in-out infinite alternate !important;
+        }
+
+        /* 抽屜佇列清單容器 */
+        #sc-track-list-container {
+            flex: 1;
+            overflow-y: auto;
+            background: rgba(22, 22, 22, 0.75);
+            border-radius: 6px;
+            border: 1px solid #2A2A2A;
+            scrollbar-width: thin;
+            scrollbar-color: #444 transparent;
+            display: flex;
+            flex-direction: column;
+            min-height: 120px;
+        }
+        #sc-track-list-container::-webkit-scrollbar {
+            width: 5px;
+        }
+        #sc-track-list-container::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        #sc-track-list-container::-webkit-scrollbar-thumb {
+            background: #444;
+            border-radius: 3px;
+        }
+        #sc-track-list-container::-webkit-scrollbar-thumb:hover {
+            background: #ff5500;
+        }
+
+        #sc-track-list {
+            display: flex;
+            flex-direction: column;
+            width: 100%;
+            min-height: 100%;
+        }
+
+        /* 空佇列提示：水平與垂直完全置中 */
+        .queue-empty-state {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            color: #666;
+            font-size: 13px;
+            width: 100%;
+            height: 100%;
+            padding: 20px;
+        }
+
+        /* 佇列單曲項目 */
+        .track-item {
+            padding: 8px 12px;
+            font-size: 12.5px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            border-bottom: 1px solid #222222;
+            color: #b0b0b0;
+            transition: background 0.12s ease;
+        }
+        .track-item:hover {
+            background: #202020;
+        }
+        
+        /* 當前播放高亮 */
+        .track-item.active {
+            background: rgba(255, 85, 0, 0.22) !important;
+            color: #ff5500 !important;
+        }
+        .track-item.active .track-index,
+        .track-item.active .track-name {
+            color: #ff5500 !important;
+            font-weight: 400;
+        }
+
+        /* 已播畢歌曲顏色 */
+        .track-item.played,
+        .track-item.played .track-name {
+            color: #777777 !important;
+        }
+
+        .track-index {
+            font-family: Consolas, monospace;
+            font-size: 12px;
+            min-width: 32px;
+            color: #777;
+        }
+        .track-name {
+            flex: 1;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .track-status {
+            font-size: 11px;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            color: #ff5500;
+            white-space: nowrap;
+        }
+
+        /* 控制按鈕列通用設定 */
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+        .controls button, .controls label {
+            height: 38px;
+            border-radius: 5px;
+            font-size: 12.5px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid #333;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+        }
+        .controls button:hover, .controls label:hover {
+            filter: brightness(1.15);
+        }
+
+        /* 統一調整：匯入、上一首、下一首、Loop 按鈕皆為固定 48px */
+        #btn-upload,
+        #btn-prev,
+        #btn-next,
+        #btn-repeat {
+            width: 48px;
+            background: #2a2a2a;
+            color: #eee;
+            border: 1px solid #333;
+            flex-shrink: 0;
+            font-size: 15px;
+        }
+
+        /* 播放大鍵 */
+        #btn-play {
+            flex: 1;
+            background: #ff5500;
+            border-color: #ff5500;
+            color: #fff;
+            font-size: 13.5px;
+            font-weight: bold;
+            gap: 6px;
+        }
+
+        #btn-play:hover {
+            filter: brightness(0.9);
+            background: #ff3100;
+            border-color: #ff3100;
+        }
+
+        #btn-repeat.active {
+            background: #ff5500 !important;
+            border-color: #ff5500 !important;
+            color: #fff !important;
+            font-weight: bold;
+        }
+
+        /* SoundCloud 原生 Visual 全幅大圖播放器容器 */
+        .widget-wrapper {
+            width: 100%;
+            height: 180px;
+            background: #121212;
+            border-radius: 8px;
+            border: 1px solid #2A2A2A;
+            overflow: hidden;
+            flex-shrink: 0;
+        }
+        #sc-widget {
+            width: 100%;
+            height: 180px;
+            border: none;
+            background: #121212;
+        }
+    </style>
+</head>
+<body>
+
+<div id="sc-player-container">
+    <!-- 頂部輔助控制列 -->
+    <div class="header">
+        <div class="header-status" id="header-status">
+            <span>佇列清單</span>
+        </div>
+        <div class="header-controls">
+            <label>
+                <input type="checkbox" id="sc-autoplay" checked /> 自動續播
+            </label>
+        </div>
+    </div>
+
+    <!-- 跑馬燈曲名（內含獨立複製提示層） -->
+    <div id="sc-current-wrapper" title="點擊複製曲名">
+        <div id="sc-current-title"></div>
+        <div id="sc-copy-toast">✓ 已複製</div>
+    </div>
+
+    <!-- 抽屜佇列清單 -->
+    <div id="sc-track-list-container">
+        <div id="sc-track-list">
+            <div class="queue-empty-state">
+                <span>尚未載入歌曲，請點擊「📁」匯入 CSV 播放清單。</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 控制按鈕列 -->
+    <div class="controls">
+        <input type="file" id="sc-file-input" accept=".csv" style="display:none;" />
+        <label for="sc-file-input" id="btn-upload" title="匯入 CSV 播放清單">📁</label>
+        <button id="btn-prev" title="上一首">⏮</button>
+        <button id="btn-play">▶ 播放</button>
+        <button id="btn-next" title="下一首">⏭</button>
+        <button id="btn-repeat" title="單曲循環">↺</button>
+    </div>
+
+    <!-- SoundCloud 原生 Visual 全幅大圖模式 -->
+    <div class="widget-wrapper">
+        <iframe id="sc-widget"
+            allow="autoplay; encrypted-media; fullscreen"
+            referrerpolicy="strict-origin-when-cross-origin"
+            src="https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/tracks/293&auto_play=false&visual=true&hide_related=true&show_teaser=false">
+        </iframe>
+    </div>
+</div>
+
+<script>
+(function() {
+    let playlist = [];
+    let currentIndex = 0;
+    let autoPlayEnabled = true;
+    let repeatOneEnabled = localStorage.getItem('sc_repeat_one') === 'true';
+
+    let widget = null;
+    let isWidgetReady = false;
+    let playTimeoutTimer = null;
+
+    function escapeHTML(str) {
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function updateRepeatUI() {
+        const btn = document.getElementById('btn-repeat');
+        if (repeatOneEnabled) {
+            btn.classList.add('active');
+            btn.title = '單曲循環';
+        } else {
+            btn.classList.remove('active');
+            btn.title = '單曲循環';
+        }
+    }
+
+    function persistState() {
+        if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.save_state(playlist, currentIndex);
+        } else {
+            try {
+                localStorage.setItem('sc_playlist', JSON.stringify(playlist));
+                localStorage.setItem('sc_current_index', currentIndex);
+            } catch(e) {}
+        }
+    }
+
+    function markCurrentTrackAsUnavailable() {
+        const activeItem = document.getElementById('sc-track-active-item');
+        if (activeItem) {
+            const statusSpan = activeItem.querySelector('.track-status');
+            if (statusSpan) {
+                statusSpan.textContent = '✖ 無法播放 (跳過中)';
+                statusSpan.style.color = '#ff3333';
+            }
+        }
+    }
+
+    // 1. 初始化 Widget SDK
+    const iframeEl = document.getElementById('sc-widget');
+    if (typeof SC !== 'undefined' && SC.Widget) {
+        widget = SC.Widget(iframeEl);
+
+        widget.bind(SC.Widget.Events.READY, () => {
+            isWidgetReady = true;
+
+            widget.bind(SC.Widget.Events.FINISH, () => {
+                if (repeatOneEnabled) {
+                    widget.seekTo(0);
+                    widget.play();
+                } else if (autoPlayEnabled && playlist.length > 0) {
+                    playTrackAt(currentIndex + 1);
+                } else {
+                    document.getElementById('btn-play').textContent = '▶ 播放';
+                }
+            });
+
+            widget.bind(SC.Widget.Events.ERROR, () => {
+                markCurrentTrackAsUnavailable();
+                if (autoPlayEnabled && playlist.length > 0) {
+                    setTimeout(() => playTrackAt(currentIndex + 1), 1500);
+                }
+            });
+
+            widget.bind(SC.Widget.Events.PLAY, () => {
+                clearTimeout(playTimeoutTimer);
+                document.getElementById('btn-play').textContent = '⏸ 暫停';
+            });
+            widget.bind(SC.Widget.Events.PAUSE, () => {
+                document.getElementById('btn-play').textContent = '▶ 播放';
+            });
+
+            if (playlist.length > 0 && playlist[currentIndex]) {
+                setTimeout(() => {
+                    widget.load(playlist[currentIndex].url, {
+                        auto_play: false,
+                        visual: true,
+                        hide_related: true,
+                        show_teaser: false
+                    });
+                }, 150);
+            }
+        });
+    }
+
+    // 2. CSV 解析器
+    function parseCSV(text) {
+        if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+        const lines = text.trim().split(/\r?\n/);
+        const results = [];
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (!line) continue;
+
+            const row = [];
+            const regex = /(?:^|,)(?:"([^"]*(?:""[^"]*)*)"|([^",]*))/g;
+            let match;
+            while ((match = regex.exec(line)) !== null) {
+                let val = match[1] !== undefined ? match[1].replace(/""/g, '"') : match[2];
+                row.push(val.trim());
+            }
+
+            if (row.length >= 2) {
+                const urlIndex = row.findIndex(c => c.includes('soundcloud.com'));
+                if (urlIndex !== -1) {
+                    const url = row[urlIndex];
+                    let title = (urlIndex > 0) ? row[urlIndex - 1] : row[0];
+                    if (!title || title === url) {
+                        title = url.split('/').pop().replace(/-/g, ' ');
+                    }
+                    const id = (urlIndex > 1) ? row[0] : String(i);
+                    results.push({ id, title, url });
+                }
+            }
+        }
+        return results;
+    }
+
+    // 3. 背景保活音訊
+    let keepAliveAudioCtx = null;
+    function initBackgroundKeepAlive() {
+        if (!keepAliveAudioCtx) {
+            try {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                keepAliveAudioCtx = new AudioContext();
+                const osc = keepAliveAudioCtx.createOscillator();
+                const gain = keepAliveAudioCtx.createGain();
+                gain.gain.value = 0.0001;
+                osc.connect(gain);
+                gain.connect(keepAliveAudioCtx.destination);
+                osc.start();
+            } catch(e) {}
+        }
+        if (keepAliveAudioCtx && keepAliveAudioCtx.state === 'suspended') {
+            keepAliveAudioCtx.resume();
+        }
+    }
+
+    // 4. 切換歌曲
+    function playTrackAt(index) {
+        if (!playlist || playlist.length === 0) return;
+        if (index < 0) index = 0;
+        if (index >= playlist.length) {
+            document.getElementById('btn-play').textContent = '▶ 播放';
+            alert('整份清單已播畢！');
+            return;
+        }
+
+        currentIndex = index;
+        persistState();
+
+        const track = playlist[currentIndex];
+        updateUI();
+        renderTrackList();
+        scrollActiveTrackIntoView();
+        initBackgroundKeepAlive();
+
+        clearTimeout(playTimeoutTimer);
+
+        if (widget && isWidgetReady) {
+            widget.load(track.url, {
+                auto_play: true,
+                visual: true,
+                hide_related: true,
+                show_teaser: false
+            });
+
+            // 逾時安全檢查：4 秒後若仍無法開始播放，自動標記並跳下一首
+            if (autoPlayEnabled) {
+                playTimeoutTimer = setTimeout(() => {
+                    widget.isPaused((paused) => {
+                        if (paused) {
+                            widget.getPosition((pos) => {
+                                if (pos === 0) {
+                                    markCurrentTrackAsUnavailable();
+                                    playTrackAt(currentIndex + 1);
+                                }
+                            });
+                        }
+                    });
+                }, 4000);
+            }
+        }
+    }
+
+    // 5. 更新跑馬燈（移除 [1/3000] 開頭）
+    function updateUI() {
+        const wrapper = document.getElementById('sc-current-wrapper');
+        const titleEl = document.getElementById('sc-current-title');
+        const statusEl = document.getElementById('header-status');
+
+        titleEl.classList.remove('sc-marquee-running');
+        titleEl.style.removeProperty('--sc-scroll-dist');
+        titleEl.style.removeProperty('--sc-scroll-duration');
+
+        if (playlist.length > 0 && playlist[currentIndex]) {
+            const trackText = playlist[currentIndex].title;
+            titleEl.textContent = trackText;
+            wrapper.title = `複製`;
+            statusEl.textContent = `佇列進度 [${currentIndex + 1}/${playlist.length}]`;
+        } else {
+            titleEl.textContent = '';
+            wrapper.title = '尚未載入歌曲';
+            statusEl.textContent = '尚未載入歌曲';
+            return;
+        }
+
+        setTimeout(() => {
+            const containerWidth = wrapper.clientWidth - 24;
+            const textWidth = titleEl.scrollWidth;
+            if (textWidth > containerWidth) {
+                const overflowDist = textWidth - containerWidth + 12;
+                const duration = Math.max(5, Math.round(overflowDist / 35) + 3);
+                titleEl.style.setProperty('--sc-scroll-dist', `-${overflowDist}px`);
+                titleEl.style.setProperty('--sc-scroll-duration', `${duration}s`);
+                titleEl.classList.add('sc-marquee-running');
+            }
+        }, 150);
+    }
+
+    // 點擊跑馬燈複製曲名（防冒泡與獨立提示層）
+    const currentWrapper = document.getElementById('sc-current-wrapper');
+    const copyToast = document.getElementById('sc-copy-toast');
+    let copyToastTimer = null;
+
+    if (currentWrapper && copyToast) {
+        currentWrapper.addEventListener('click', (e) => {
+            e.stopPropagation();
+            e.preventDefault();
+
+            if (!playlist || playlist.length === 0 || !playlist[currentIndex]) return;
+
+            const trackTitle = playlist[currentIndex].title;
+
+            navigator.clipboard.writeText(trackTitle).then(() => {
+                copyToast.classList.add('show');
+                clearTimeout(copyToastTimer);
+
+                copyToastTimer = setTimeout(() => {
+                    copyToast.classList.remove('show');
+                }, 1000);
+            }).catch(err => {
+                console.error('複製失敗:', err);
+            });
+        });
+    }
+
+    // 6. 渲染清單
+    function renderTrackList() {
+        const listEl = document.getElementById('sc-track-list');
+        if (!listEl) return;
+
+        if (playlist.length === 0) {
+            listEl.innerHTML = `
+                <div class="queue-empty-state">
+                    <span>尚未載入歌曲，請點擊「📁」匯入 CSV 播放清單。</span>
+                </div>
+            `;
+            return;
+        }
+
+        listEl.innerHTML = '';
+        const fragment = document.createDocumentFragment();
+
+        const rangeStart = Math.max(0, currentIndex - 400);
+        const rangeEnd = Math.min(playlist.length, currentIndex + 401);
+
+        for (let i = rangeStart; i < rangeEnd; i++) {
+            const track = playlist[i];
+            const isPlaying = (i === currentIndex);
+            const isPlayed = (i < currentIndex);
+
+            const row = document.createElement('div');
+            row.className = `track-item ${isPlaying ? 'active' : ''} ${isPlayed ? 'played' : ''}`;
+            if (isPlaying) row.id = 'sc-track-active-item';
+
+            row.innerHTML = `
+                <span class="track-index">${i + 1}.</span>
+                <span class="track-name" title="${escapeHTML(track.title)}">${escapeHTML(track.title)}</span>
+                ${isPlaying ? '<span class="track-status">▶ 播放中</span>' : ''}
+            `;
+
+            row.onclick = () => playTrackAt(i);
+            
+            // 右鍵直接在預設瀏覽器打開原網址（備用外部收聽）
+            row.oncontextmenu = (e) => {
+                e.preventDefault();
+                window.open(track.url, '_blank');
+            };
+
+            fragment.appendChild(row);
+        }
+
+        listEl.appendChild(fragment);
+    }
+
+    function scrollActiveTrackIntoView() {
+        const activeItem = document.getElementById('sc-track-active-item');
+        if (activeItem) {
+            activeItem.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+    }
+
+    // 7. 事件監聽
+    const fileInput = document.getElementById('sc-file-input');
+    fileInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            const tracks = parseCSV(event.target.result);
+            fileInput.value = '';
+
+            if (tracks.length > 0) {
+                playlist = tracks;
+                currentIndex = 0;
+                persistState();
+                updateUI();
+                renderTrackList();
+                playTrackAt(0);
+            } else {
+                alert('未能在 CSV 中識別出 SoundCloud 歌曲網址！');
+            }
+        };
+        reader.readAsText(file, 'utf-8');
+    });
+
+    // 播放/暫停按鍵：原處接續播放
+    document.getElementById('btn-play').onclick = () => {
+        if (!widget || !isWidgetReady) return;
+        initBackgroundKeepAlive();
+
+        widget.getCurrentSound((sound) => {
+            if (!sound && playlist.length > 0) {
+                playTrackAt(currentIndex);
+            } else {
+                widget.toggle();
+            }
+        });
+    };
+
+    document.getElementById('btn-prev').onclick = () => {
+        if (!playlist || playlist.length === 0) return;
+
+        // 若 Widget 尚未就緒，直接照舊切換至上一首
+        if (!widget || !isWidgetReady) {
+            playTrackAt(currentIndex - 1);
+            return;
+        }
+
+        // 取得當前播放位置（單位：毫秒）
+        widget.getPosition((pos) => {
+            if (pos > 5000) {
+                // 播放超過 5 秒：進度歸零並確保處於播放狀態（不重新載入網頁）
+                widget.seekTo(0);
+                widget.play();
+            } else {
+                // 播放未滿 5 秒：切換至上一首歌曲
+                playTrackAt(currentIndex - 1);
+            }
+        });
+    };
+    document.getElementById('btn-next').onclick = () => playTrackAt(currentIndex + 1);
+
+    // 單曲循環點擊
+    document.getElementById('btn-repeat').onclick = () => {
+        repeatOneEnabled = !repeatOneEnabled;
+        localStorage.setItem('sc_repeat_one', repeatOneEnabled);
+        updateRepeatUI();
+    };
+
+    const autoPlayCb = document.getElementById('sc-autoplay');
+    autoPlayCb.onchange = (e) => {
+        autoPlayEnabled = e.target.checked;
+    };
+
+    // 8. 開檔從 Python 載入狀態
+    function initFromBackend() {
+        if (window.pywebview && window.pywebview.api) {
+            window.pywebview.api.load_state().then(state => {
+                if (state && state.playlist && state.playlist.length > 0) {
+                    playlist = state.playlist;
+                    currentIndex = state.current_index || 0;
+                    updateUI();
+                    renderTrackList();
+                    setTimeout(scrollActiveTrackIntoView, 250);
+
+                    if (widget && isWidgetReady && playlist[currentIndex]) {
+                        widget.load(playlist[currentIndex].url, {
+                            auto_play: false,
+                            visual: true,
+                            hide_related: true,
+                            show_teaser: false
+                        });
+                    }
+                }
+            });
+        }
+    }
+
+    window.addEventListener('pywebviewready', initFromBackend);
+    setTimeout(initFromBackend, 500);
+
+    updateRepeatUI();
+    updateUI();
+    renderTrackList();
+})();
+</script>
+</body>
+</html>
