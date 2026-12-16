@@ -1,9 +1,10 @@
+*.txt
 *.csv
 *.json
-*.txt
-*.lnk
 *.html
+*.ico
+*.lnk
+*/
 
-.sc_player_data/
 !sc_player.html
 !sample_playlist.csv
