@@ -29,7 +29,8 @@ soundcloud_player/
 ├── sc_player.html         # 前端介面：SoundCloud Widget SDK 整合、CSV 解析與播放佇列邏輯
 ├── run.bat                # Windows 相對路徑靜默啟動腳本
 ├── sample_playlist.csv    # 範例測試播放清單
-├── window_config.json     # 本地儲存視窗狀態
+├── playlist_state.json    # 本地播放清單與進度紀錄（執行後自動產生）
+└── window_config.json     # 視窗位置與尺寸記憶（執行後自動產生）
 └── README.md              # 專案說明文件
 ```
 
