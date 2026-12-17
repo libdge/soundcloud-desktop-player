@@ -1,4 +1,4 @@
-<img width="566" height="973" alt="螢幕擷取畫面 2026-12-17 184605" src="https://github.com/user-attachments/assets/6e986efe-88f8-4a6e-8e21-76fd018f70bf" />
+<img width="1919" height="1028" alt="螢幕擷取畫面 2026-12-17 185706" src="https://github.com/user-attachments/assets/fc3e2990-cbbf-4f9a-8ad6-2b231be51878" />
 
 # SoundCloud CSV 播放佇列 (Desktop Player)
 
