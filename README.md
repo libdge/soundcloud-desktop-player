@@ -1,3 +1,5 @@
+<img width="566" height="973" alt="螢幕擷取畫面 2026-12-17 184605" src="https://github.com/user-attachments/assets/6e986efe-88f8-4a6e-8e21-76fd018f70bf" />
+
 # SoundCloud CSV 播放佇列 (Desktop Player)
 
 一款基於 Python (`pywebview`) 與 Edge WebView2 打造的輕量級 Windows 桌面端 SoundCloud 播放器。
