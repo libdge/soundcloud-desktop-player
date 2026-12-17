@@ -440,9 +440,10 @@
             });
 
             widget.bind(SC.Widget.Events.ERROR, () => {
+                clearTimeout(playTimeoutTimer); // 先清除原本的逾時計時器，避免重複跳歌
                 markCurrentTrackAsUnavailable();
                 if (autoPlayEnabled && playlist.length > 0) {
-                    setTimeout(() => playTrackAt(currentIndex + 1), 1500);
+                    setTimeout(() => playTrackAt(currentIndex + 1), 2000);
                 }
             });
 
@@ -550,7 +551,7 @@
                 show_teaser: false
             });
 
-            // 逾時安全檢查：4 秒後若仍無法開始播放，自動標記並跳下一首
+            // 逾時安全檢查：拉長至 8 秒，避免網路稍慢時誤判而連續重載
             if (autoPlayEnabled) {
                 playTimeoutTimer = setTimeout(() => {
                     widget.isPaused((paused) => {
@@ -563,7 +564,7 @@
                             });
                         }
                     });
-                }, 4000);
+                }, 8000);
             }
         }
     }
